@@ -1,71 +1,86 @@
-# roadmap-coach command contract
+# Контракт команд
 
-Always pass `--json`. Exit codes: 0 ok, 1 refusal with a reason (`{"error": ..., "code": 1}`
-on stdout), 2 vault problem, 3 internal. Item ids are `"<note>::<item text prefix>"`; the
-note part may be a basename (`Error Handling`) or a relative path; the prefix must be unique.
+Степпер — это `tool/roadmap_coach.py`, Python 3.9+, только стандартная библиотека.
+Устанавливать нечего: запускается из корня репозитория, вольт берёт из `.roadmap-coach.toml`.
 
-## Read
+```bash
+python3 tool/roadmap_coach.py <команда> [--vault vault] [аргументы]
+```
 
-| Command | Returns |
+Коды выхода: 0 — порядок, 1 — отказ с причиной (`{"error": ..., "code": 1}` на stdout),
+2 — проблема с вольтом. Идентификатор пункта — `"<заметка>::<начало текста>"`; имя заметки —
+базовое имя файла, начало текста должно быть однозначным (иначе отказ с числом совпадений).
+
+## Чтение
+
+| Команда | Что возвращает |
 | --- | --- |
-| `status --json` | `goals[]` with `roadmaps[]` (percent, `here` chain, `pointer`), `next[]` (item details), `due[]`, `rollup_suggestions[]`, `status_suggestions[]`, `streak`, `last_active`, `warnings[]` |
-| `tree [--focus NOTE] [--depth N] [--due] --json` | nested nodes: `id, kind, name, label, note, scope, total, ticked, answered, percent, due, here, next_here, children` |
-| `tree --focus NOTE` (no json) | the drawing to show the user: lineage + subtree, bars, `◀ here`, `●` next, `✓`, `↻` |
-| `next [--in NOTE] [--count N] --json` | array; each has `pick {id, roadmap, scope, node, reason}` plus the item detail fields below |
-| `item ID --json` | `id, note, title, status, scope, chain[], text, raw, state (empty\|answered\|ticked), answer, links[{target, why, resolved}], item_links[], siblings[{text, state, skipped}], next_note, skipped, touched, review, history[], stored_checkpoints` |
-| `due --json` | `[{id, node, note, text, review{interval_days, due, passes, misses, consecutive_misses}, has_checkpoint}]` |
-| `find WORD...` | items whose text contains every word |
-| `here [--set NOTE]` | the per-roadmap pointer `next` starts from |
-| `doctor --json` | counts, parse warnings, orphaned sidecar history, git guard state |
-| `commit-line` | `gcm "feat(ml): learn Цикл for; review 2"` built from today's history |
+| `status [--count N]` | `goals[]` с `roadmaps[]` (проценты, указатель), `next[]`, `due[]`, `streak`, `active_days` |
+| `tree [--focus ЗАМЕТКА] [--depth N]` | рисунок для показа ей: ветки, полоски, проценты, `◀ here`, внизу — повторения, стрик и следующий пункт |
+| `tree … --json` | то же деревом объектов: `kind, name, label, note, total, ticked, percent, children` |
+| `next [--in ЗАМЕТКА] [--count N]` | массив `{id, note, text, state, node}` |
+| `item ID` | `id, note, text, state, section, answer, status, history[], review, skipped, touched, has_checkpoint, links[], siblings[]` |
+| `find СЛОВО...` | пункты, в тексте которых есть все слова |
+| `here [--set ЗАМЕТКА]` | указатель, с которого стартует `next` |
+| `doctor` | счётчики, нерезолвленные ссылки, осиротевшая история, состояние git |
+| `commit-line [--scope ml]` | `gcm "feat(ml): learn Цикл for; review 2"` из сегодняшней истории |
 
-## Sidecar only (no note changes)
+## Только сайдкар (заметки не трогает)
 
-| Command | Effect |
+| Команда | Что делает |
 | --- | --- |
-| `skip --item ID [--undo]` | `next` passes over the item until nothing else is left |
-| `touch --item ID` | explain mode: the topic came up outside the loop |
-| `here --set NOTE` | pointer for the note's roadmap |
-| `checkpoint frame --item ID [--spec FILE] [--review]` | spec from the file or stdin; `--review` reuses a stored checkpoint instead |
-| `checkpoint assess --token T --selected a[,b]` | grades; records history; with `--review` frames also updates the schedule |
-| `review done --item ID --outcome pass\|miss` | a review answered in prose |
+| `skip --item ID [--undo]` | `next` обходит пункт стороной |
+| `touch --item ID` | тема всплыла вне цикла, отметить |
+| `here --set ЗАМЕТКА` | указатель роадмапа |
+| `checkpoint frame --item ID [--spec ФАЙЛ] [--review]` | спека из файла или stdin; `--review` берёт сохранённую |
+| `checkpoint assess --token T --selected b[,c]` | проверяет, пишет историю, с `--review` двигает расписание |
+| `review done --item ID --outcome pass\|miss` | повтор, отвеченный словами |
 
-Checkpoint spec (JSON):
+Спека чекпоинта (JSON):
 
 ```json
 {
-  "prompt": "What does the ? operator call to convert the error type?",
+  "prompt": "Что происходит, когда файл со скриптом сохранён, но не запущен?",
   "choices": [
-    {"key": "from", "text": "From::from on the error"},
-    {"key": "into-ok", "text": "Into::into on the Ok value"},
-    {"key": "display", "text": "Display::fmt, then re-wrap"}
+    {"key": "text", "text": "Ничего: на диске лежит текст, который никто не читает"},
+    {"key": "running", "text": "Программа уже работает, просто окна не видно"},
+    {"key": "compiled", "text": "Компьютер сразу перевёл её в машинный код и ждёт"}
   ],
-  "expected": ["from"],
-  "rationale": "? desugars to a match that returns Err(From::from(e))."
+  "expected": ["text"],
+  "rationale": "Программа — это текст; работать начинает процесс, который его читает."
 }
 ```
 
-`frame` returns `{token, prompt, choices[{key, text}], escape_key, multi, review,
-expires_in_minutes}`. Display keys are fresh letters; the escape choice is always last.
-Tokens expire after 30 minutes. `assess` returns `{item, outcome, rationale, expected,
-selected, review, review_state}`.
+`frame` возвращает `{token, prompt, choices[{key, text}], escape_key, multi, review,
+expires_in_minutes}`. Буквы свежие и к порядку в спеке не привязаны, вариант «не знаю» всегда
+последний. **Ожидаемый ответ и разбор в выводе `frame` не появляются** — они лежат в сайдкаре
+под токеном до `assess`. Токен одноразовый и живёт 30 минут. `assess` возвращает
+`{item, outcome, expected, selected, rationale, review, review_state}`; исходы — `accurate`,
+`needs-repair`, `knowledge-gap` (она выбрала «не знаю»).
 
-## Writes to notes (always `--dry-run` first, then ask, then real)
+## Записи в заметки (сначала `--dry-run`, потом спросить, потом по-настоящему)
 
-| Command | Effect |
+| Команда | Что делает |
 | --- | --- |
-| `answer --item ID --text-file F [--tick] [--replace]` | writes the `>` block under the item; `--tick` ticks in the same write; `--replace` needed for a non-empty existing answer |
-| `tick --item ID` | refuses without an answer (roll-up boxes exempt) |
-| `untick --item ID` | clears the review schedule |
-| `status set --note NOTE todo\|in-progress\|solid` | one frontmatter line |
-| `append --note NOTE --text-file F [--section H]` | adds lines at the end of a level-2 section (created if missing) or of the file |
-| `create --path REL --text-file F` | a new note; refuses to overwrite |
-| `progress-note` | regenerates `Roadmap Progress.md` in the vault root |
+| `answer --item ID --text-file F [--tick] [--replace]` | пишет блок `>` под пунктом; `--tick` тикает в той же записи; `--replace` нужен, если ответ уже есть |
+| `tick --item ID` | отказ, если ответа нет |
+| `untick --item ID` | снимает тик и расписание повторений |
+| `status-set --note ЗАМЕТКА todo\|in-progress\|solid` | одна строка фронтматтера |
+| `append --note ЗАМЕТКА --text-file F [--section ЗАГОЛОВОК]` | дописывает в конец секции второго уровня (создаёт, если нет) или файла |
+| `create --path ОТН --text-file F` | новая заметка; поверх существующей не пишет |
 
-Each write prints `{"applied": true|false, "dry_run": ..., "summary": ..., "diff": ...}`.
-Writes refuse when the note is not tracked by git; `create` and a first `progress-note` are
-exempt (nothing to protect yet). `--text-file -` reads stdin.
+Каждая запись печатает `{"applied": ..., "dry_run": ..., "summary": ..., "diff": ...}`.
+Дифф построчный, в формате unified — его и показывай ей. `--text-file -` читает stdin.
 
-After a successful `tick` or `answer --tick` the binary records history, starts the review
-schedule (1 → 3 → 7 → 14 → 30 days), moves the pointer to that note, and counts the day
-toward the streak. A day counts with one tick or one review (pass or miss) in any roadmap.
+Запись отказывает, если заметка не под git (`git add` достаточно, коммит не нужен); `create`
+исключение — защищать ещё нечего.
+
+После успешного `tick` или `answer --tick` степпер пишет историю, заводит расписание
+повторений (1 → 3 → 7 → 14 → 30 дней), двигает указатель на эту заметку и засчитывает день в
+стрик. День засчитывается одним тиком или одним отвеченным повтором.
+
+## Чего нет
+
+Сводные боксы (`## Progress`, `## Progress board`, `## Ladder`, `## Habits`) в учёт не идут и
+командами не тикаются — это производные виды, их держит в порядке человек. Команды
+`progress-note` нет: сводку заменяет `tree`.
